@@ -1,0 +1,25 @@
+{
+  "name": "indian-short-movie-app",
+  "version": "2.0.0",
+  "description": "Indian Short Movie - Official Hybrid Android & iOS Streaming App synced with https://indianshortmovies.com",
+  "private": true,
+  "scripts": {
+    "sync": "npx cap sync",
+    "android": "npx cap open android",
+    "ios": "npx cap open ios",
+    "build:apk": "cd android && gradlew.bat assembleRelease",
+    "build:aab": "cd android && gradlew.bat bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  }
+}
+

@@ -1,6 +1,12 @@
 name: 🚀 Build & Release iOS (App Store / TestFlight)
 
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'App/**'
+      - '.github/workflows/ios_appstore.yml'
+      - 'ios_certs.enc'
   workflow_dispatch:
     inputs:
       upload_to_appstore:
@@ -15,54 +21,29 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      # ── 1. Checkout main repo ──────────────────────────────
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
 
-      # ── 2. Checkout mobile-app branch (Capacitor code) ─────
-      - name: 📱 Checkout mobile-app branch
-        uses: actions/checkout@v4
-        with:
-          ref: mobile-app
-          path: apps/capacitor_app
-
-      # ── 3. Node.js setup ───────────────────────────────────
       - name: ⚙️ Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: apps/capacitor_app/package-lock.json
+          cache-dependency-path: App/package-lock.json
 
-      # ── 4. Install npm dependencies ────────────────────────
-      - name: 📦 Install npm dependencies
-        working-directory: apps/capacitor_app
-        run: npm install
-
-      # ── 5. Run mobile patch scripts ────────────────────────
-      - name: 🔧 Run patch scripts
-        working-directory: apps/capacitor_app
+      - name: 📦 Install npm dependencies & sync Capacitor iOS
+        working-directory: App
         run: |
-          node patch_html.js
-          node patch_js.js || echo "patch_js.js skipped"
+          npm ci || npm install
+          npx cap sync ios
 
-      # ── 6. Capacitor sync iOS ──────────────────────────────
-      - name: 🔄 Capacitor sync iOS
-        working-directory: apps/capacitor_app
-        run: npx cap sync ios
-
-      # ── 7. CocoaPods install (if Podfile exists) ────────────
-      - name: 📦 Pod install (if Podfile exists)
-        working-directory: apps/capacitor_app
+      - name: 📦 Install CocoaPods dependencies
+        working-directory: App
         run: |
           if [ -f "ios/App/Podfile" ]; then
-            echo "Podfile detected, running pod install..."
             cd ios/App && pod install --repo-update
-          else
-            echo "No Podfile detected. Using Swift Package Manager (Capacitor 6 default)."
           fi
 
-      # ── 8. Install Apple Certificates & Profile ───────────
       - name: 🔐 Install Apple Certificate and Provisioning Profile
         env:
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
@@ -70,55 +51,70 @@ jobs:
         run: |
           KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
           CERT_DIR=$RUNNER_TEMP/certs
-          mkdir -p $CERT_DIR
+          mkdir -p "$CERT_DIR"
 
-          # Find encrypted certs file
-          ENC_FILE=""
-          if [ -f "ios_certs.enc" ]; then
-            ENC_FILE="ios_certs.enc"
-          elif [ -f "apps/capacitor_app/ios_certs.enc" ]; then
-            ENC_FILE="apps/capacitor_app/ios_certs.enc"
-          fi
-
-          if [ -z "$ENC_FILE" ]; then
+          if [ ! -f "ios_certs.enc" ]; then
             echo "❌ ios_certs.enc not found!"
             exit 1
           fi
-          echo "Using encrypted certs archive: $ENC_FILE"
 
-          # Decrypt and unpack
-          openssl enc -d -aes-256-cbc -pbkdf2 -in "$ENC_FILE" -out $CERT_DIR/certs.zip -pass "pass:$P12_PASSWORD"
-          unzip -o $CERT_DIR/certs.zip -d $CERT_DIR
-          echo "Decrypted files:"
-          ls -la $CERT_DIR
+          openssl enc -d -aes-256-cbc -pbkdf2 -in ios_certs.enc -out "$CERT_DIR/certs.zip" -pass "pass:$P12_PASSWORD"
+          unzip -o "$CERT_DIR/certs.zip" -d "$CERT_DIR"
+          ls -la "$CERT_DIR"
 
-          # Convert .cer and .key to legacy .p12 using macOS native LibreSSL
-          /usr/bin/openssl x509 -inform DER -in $CERT_DIR/distribution.cer -out $CERT_DIR/cert.pem
-          /usr/bin/openssl pkcs12 -export -inkey $CERT_DIR/ios_distribution.key -in $CERT_DIR/cert.pem -out $CERT_DIR/distribution.p12 -passout "pass:$P12_PASSWORD"
+          /usr/bin/openssl x509 -inform DER -in "$CERT_DIR/distribution.cer" -out "$CERT_DIR/cert.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$CERT_DIR/ios_distribution.key" -in "$CERT_DIR/cert.pem" -out "$CERT_DIR/distribution.p12" -passout "pass:$P12_PASSWORD"
 
-          # Create and configure temporary keychain
-          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
-          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
-          security list-keychains -d user -s $KEYCHAIN_PATH $(security list-keychains -d user | tr -d '"')
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
 
-          # Import .p12 into keychain
-          security import $CERT_DIR/distribution.p12 -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security import "$CERT_DIR/distribution.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
           echo "=== Code Signing Identities in Keychain ==="
-          security find-identity -v -p codesigning $KEYCHAIN_PATH
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
 
-          # Install Provisioning Profile
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp $CERT_DIR/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
-          echo "✅ Provisioning Profile installed successfully:"
+          cp "$CERT_DIR"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
           ls -la ~/Library/MobileDevice/Provisioning\ Profiles/
 
-      # ── 9. Create ExportOptions.plist ──────────────────────
-      - name: ⚙️ Generate ExportOptions.plist
-        working-directory: apps/capacitor_app
+      - name: ⚙️ Configure Manual Signing on App Target & ExportOptions
+        working-directory: App
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PROVISIONING_PROFILE_NAME: ${{ secrets.PROVISIONING_PROFILE_NAME }}
         run: |
+          python3 - <<'PY'
+          import os, re
+
+          team_id = os.environ["APPLE_TEAM_ID"]
+          profile_name = os.environ["PROVISIONING_PROFILE_NAME"]
+          pbx_path = "ios/App/App.xcodeproj/project.pbxproj"
+
+          with open(pbx_path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          text = text.replace("ProvisioningStyle = Automatic;", "ProvisioningStyle = Manual;")
+
+          pattern = r'(504EC3181FED79650016851F /\* Release \*/ = \{[\s\S]*?buildSettings = \{[\s\S]*?)CODE_SIGN_STYLE = Automatic;([\s\S]*?\};)'
+          replacement = (
+              r'\1CODE_SIGN_STYLE = Manual;\n'
+              f'\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
+              f'\t\t\t\tDEVELOPMENT_TEAM = "{team_id}";\n'
+              f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile_name}";\2'
+          )
+          new_text, count = re.subn(pattern, replacement, text, count=1)
+          assert count == 1, f"Failed to patch App Release build configuration (count={count})"
+
+          new_text = new_text.replace('CODE_SIGN_IDENTITY = "iPhone Developer";', 'CODE_SIGN_IDENTITY = "Apple Distribution";')
+
+          with open(pbx_path, "w", encoding="utf-8") as f:
+              f.write(new_text)
+          print("Patched project.pbxproj for Manual App Store signing.")
+          PY
+
           cat <<EOF > ExportOptions.plist
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -139,9 +135,8 @@ jobs:
           </plist>
           EOF
 
-      # ── 10. Archive iOS App ────────────────────────────────
-      - name: 📦 Archive Xcode Project
-        working-directory: apps/capacitor_app
+      - name: 📦 Archive iOS App
+        working-directory: App
         run: |
           if [ -d "ios/App/App.xcworkspace" ]; then
             BUILD_TARGET="-workspace ios/App/App.xcworkspace"
@@ -149,21 +144,16 @@ jobs:
             BUILD_TARGET="-project ios/App/App.xcodeproj"
           fi
           echo "Building using: $BUILD_TARGET"
-          
+
           xcodebuild archive \
             $BUILD_TARGET \
             -scheme App \
             -configuration Release \
             -archivePath ios/App.xcarchive \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            DEVELOPMENT_TEAM="${{ secrets.APPLE_TEAM_ID }}" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ secrets.PROVISIONING_PROFILE_NAME }}"
+            -destination 'generic/platform=iOS'
 
-      # ── 11. Export .IPA ────────────────────────────────────
       - name: 📱 Export IPA (App Store Package)
-        working-directory: apps/capacitor_app
+        working-directory: App
         run: |
           mkdir -p ios/build_output
           xcodebuild -exportArchive \
@@ -171,30 +161,28 @@ jobs:
             -exportOptionsPlist ExportOptions.plist \
             -exportPath ios/build_output
 
-      # ── 12. Upload IPA Artifact ────────────────────────────
       - name: ⬆️ Upload IPA Artifact to GitHub
         uses: actions/upload-artifact@v4
         with:
-          name: IndianShortFilms-AppStore-IPA-Run-${{ github.run_number }}
-          path: apps/capacitor_app/ios/build_output/*.ipa
+          name: IndianShortMovies-v2.0.0-AppStore-IPA-${{ github.run_number }}
+          path: App/ios/build_output/*.ipa
           retention-days: 30
 
-      # ── 13. Upload to App Store Connect / TestFlight ─────
-      - name: 🚀 Upload to App Store Connect
-        if: ${{ github.event.inputs.upload_to_appstore == 'true' }}
-        working-directory: apps/capacitor_app
+      - name: 🚀 Upload to App Store Connect / TestFlight
+        if: ${{ github.event_name == 'push' || github.event.inputs.upload_to_appstore == 'true' }}
+        working-directory: App
         env:
           KEY_ID: "V9U66N3N34"
           ISSUER_ID: "f1ae88c3-a7a4-4bb4-b3c1-6e7f7cef4ae1"
           APPLE_ID: "6827075952"
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
-          cp $RUNNER_TEMP/certs/AuthKey_*.p8 ~/.appstoreconnect/private_keys/
+          cp "$RUNNER_TEMP"/certs/AuthKey_*.p8 ~/.appstoreconnect/private_keys/
           ls -la ~/.appstoreconnect/private_keys/
-          
+
           IPA_FILE=$(find ios/build_output -name "*.ipa" | head -n 1)
-          echo "🚀 Uploading $IPA_FILE to App Store Connect for Apple ID $APPLE_ID..."
-          
+          echo "🚀 Uploading $IPA_FILE to App Store Connect / TestFlight (Apple ID $APPLE_ID)..."
+
           xcrun altool --upload-package "$IPA_FILE" \
             --type ios \
             --apple-id "$APPLE_ID" \

@@ -1,40 +1,48 @@
+# Dependencies & Build Outputs
 node_modules/
-android/app/build/
-android/.gradle/
-android/local.properties
-ios/App/Pods/
-ios/App/build/
-ios/App/DerivedData/
-*.DS_Store
+App/node_modules/
+App/release/
+App/android/.gradle/
+App/android/app/build/
+App/android/build/
+App/android/local.properties
+App/ios/App/Pods/
+App/ios/App/build/
+App/ios/DerivedData/
+App/ios/build_output/
+dist/
+build/
+
+# Large Archives & Local Backups / DB Dumps
 *.zip
+*.sql
+public_html/
+public_html_extracted/
+u847123734_ISM.sql
 
-# Environment & Secrets (NEVER commit these!)
-.env
-.env.local
-.env.production
-*.env
-
-# iOS Code Signing (NEVER commit these!)
+# Local Signing Keystores, Passwords & Secrets
+*.keystore
+*.jks
+keystore.properties
+key.properties
+App/BUILD_GUIDE.md
 *.p12
 *.mobileprovision
 *.cer
 *.certSigningRequest
 *.key
+*.pem
 ios_certs/
+.env
+.env.*
 
-# Android Keystore (NEVER commit these!)
-*.keystore
-*.jks
-
-# Xcode
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
-ios/App/Pods/
-ios/App/.xcode.env.local
-
-# Build outputs
-dist/
-build/
+# Release Binaries
 *.ipa
 *.apk
 *.aab
+
+# OS / IDE Junk
+.DS_Store
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+App/ios/App/.xcode.env.local

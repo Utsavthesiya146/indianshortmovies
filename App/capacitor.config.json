@@ -1,0 +1,44 @@
+{
+  "appId": "com.indianshortfilms.app",
+  "appName": "Indian Short Movie",
+  "webDir": "www",
+  "appendUserAgent": "IndianShortMovieApp/2.0",
+  "server": {
+    "url": "https://indianshortmovies.com/?ism_app=1",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "indianshortmovies.com",
+      "*.indianshortmovies.com",
+      "indianshortmovie.com",
+      "*.indianshortmovie.com"
+    ]
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 2000,
+      "launchAutoHide": true,
+      "backgroundColor": "#08090c",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#08090c",
+      "overlaysWebView": false
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true
+  }
+}
+
