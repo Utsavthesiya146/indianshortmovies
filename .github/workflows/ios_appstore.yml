@@ -87,7 +87,7 @@ jobs:
           PROVISIONING_PROFILE_NAME: ${{ secrets.PROVISIONING_PROFILE_NAME }}
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
 
           team_id = os.environ["APPLE_TEAM_ID"]
           profile_name = os.environ["PROVISIONING_PROFILE_NAME"]
@@ -98,22 +98,26 @@ jobs:
 
           text = text.replace("ProvisioningStyle = Automatic;", "ProvisioningStyle = Manual;")
 
-          pattern = r'(504EC3181FED79650016851F /\* Release \*/ = \{[\s\S]*?buildSettings = \{[\s\S]*?)CODE_SIGN_STYLE = Automatic;([\s\S]*?\};)'
-          replacement = (
-              r'\1CODE_SIGN_STYLE = Manual;\n'
-              f'\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
-              f'\t\t\t\tDEVELOPMENT_TEAM = "{team_id}";\n'
-              f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile_name}";\2'
-          )
-          new_text, count = re.subn(pattern, replacement, text, count=1)
-          assert count == 1, f"Failed to patch App Release build configuration (count={count})"
+          marker = "504EC3181FED79650016851F /* Release */ = {"
+          idx = text.index(marker)
+          target_str = "CODE_SIGN_STYLE = Automatic;"
+          sub_idx = text.index(target_str, idx)
+          end_idx = sub_idx + len(target_str)
 
-          new_text = new_text.replace('CODE_SIGN_IDENTITY = "iPhone Developer";', 'CODE_SIGN_IDENTITY = "Apple Distribution";')
+          inject = (
+              'CODE_SIGN_STYLE = Manual;\n'
+              '\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
+              f'\t\t\t\tDEVELOPMENT_TEAM = "{team_id}";\n'
+              f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile_name}";'
+          )
+          text = text[:sub_idx] + inject + text[end_idx:]
 
           with open(pbx_path, "w", encoding="utf-8") as f:
-              f.write(new_text)
-          print("Patched project.pbxproj for Manual App Store signing.")
+              f.write(text)
+          print("Patched project.pbxproj cleanly for Manual App Store signing.")
           PY
+
+          xcodebuild -project ios/App/App.xcodeproj -list
 
           cat <<EOF > ExportOptions.plist
           <?xml version="1.0" encoding="UTF-8"?>
@@ -189,3 +193,4 @@ jobs:
             --bundle-id "com.indianshortfilms.app" \
             --apiKey "$KEY_ID" \
             --apiIssuer "$ISSUER_ID"
+
