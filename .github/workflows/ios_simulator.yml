@@ -1,0 +1,81 @@
+name: 🍎 Build iOS Simulator (.app.zip for Appetize)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/ios_simulator.yml'
+  workflow_dispatch:
+
+jobs:
+  ios-simulator:
+    name: 🔨 Build iOS Simulator App
+    runs-on: macos-latest
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: App/package-lock.json
+
+      - name: 📦 Install npm dependencies & sync Capacitor iOS
+        working-directory: App
+        run: |
+          npm ci || npm install
+          npx cap sync ios
+
+      - name: 📦 CocoaPods install
+        working-directory: App
+        run: |
+          if [ -f "ios/App/Podfile" ]; then
+            cd ios/App && pod install --repo-update
+          fi
+
+      - name: 🏗️ Build iOS Simulator App
+        working-directory: App
+        run: |
+          set -o pipefail
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            BUILD_TARGET="-workspace ios/App/App.xcworkspace"
+          else
+            BUILD_TARGET="-project ios/App/App.xcodeproj"
+          fi
+
+          xcodebuild \
+            $BUILD_TARGET \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Release \
+            -derivedDataPath ios/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build.log | tail -50
+
+      - name: 📦 Package App.app into ZIP for Appetize
+        working-directory: App
+        run: |
+          APP_PATH=$(find ios/DerivedData/Build/Products -name "*.app" -not -path "*Test*" | head -1)
+          echo "📱 Found app at: $APP_PATH"
+          if [ -z "$APP_PATH" ]; then
+            echo "❌ No .app found!"
+            exit 1
+          fi
+          mkdir -p sim_out
+          cp -R "$APP_PATH" sim_out/App.app
+          cd sim_out
+          zip -r ../IndianShortMovies-iOS-Simulator.zip App.app
+          ls -lh ../IndianShortMovies-iOS-Simulator.zip
+
+      - name: ⬆️ Upload Simulator ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IndianShortMovies-iOS-Simulator-Appetize-${{ github.run_number }}
+          path: App/IndianShortMovies-iOS-Simulator.zip
+          retention-days: 30
